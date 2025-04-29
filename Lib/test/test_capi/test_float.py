@@ -187,6 +187,9 @@ class CAPIFloatTest(unittest.TestCase):
         if (not arch_32bit) or (sys.platform == 'win32'):
             sizes = (2, 4, 8)
         else:
+            # Skip 16-bit float and 32-bit float tests on x86 (32-bit), since
+            # these tests fail. The problem is that sNaN become qNaN just by
+            # the calling convention, there is no way to preserve sNaN.
             sizes = (8,)
 
         for _ in range(1000):
