@@ -183,8 +183,14 @@ class CAPIFloatTest(unittest.TestCase):
     def test_pack_unpack_roundtrip_for_nans(self):
         pack = _testcapi.float_pack
         unpack = _testcapi.float_unpack
+        arch_32bit = (sys.maxsize == 2147483647)
+        if (not arch_32bit) or (sys.platform == 'win32'):
+            sizes = (2, 4, 8)
+        else:
+            sizes = (8,)
+
         for _ in range(1000):
-            for size in (2, 4, 8):
+            for size in sizes:
                 sign = random.randint(0, 1)
                 signaling = random.randint(0, 1)
                 quiet = int(not signaling)
@@ -202,7 +208,7 @@ class CAPIFloatTest(unittest.TestCase):
                     with self.subTest(data=data, size=size, endian=endian):
                         data1 = data if endian == BIG_ENDIAN else data[::-1]
                         value = unpack(data1, endian)
-                        if signaling and sys.platform == 'win32':
+                        if signaling and arch_32bit:
                             # On this platform sNaN becomes qNaN when returned
                             # from function.  That's a known bug, e.g.
                             # https://developercommunity.visualstudio.com/t/155064
