@@ -471,7 +471,9 @@ class WindowsConsole(Console):
                 return None
             elif self.__vt_support:
                 # If virtual terminal is enabled, scanning VT sequences
-                self.event_queue.push(rec.Event.KeyEvent.uChar.UnicodeChar)
+                for char in raw_key.encode(self.event_queue.encoding,
+                                           "replace"):
+                    self.event_queue.push(char.to_bytes())
                 continue
 
             if key_event.dwControlKeyState & ALT_ACTIVE:
@@ -481,12 +483,6 @@ class WindowsConsole(Console):
 
             return Event(evt="key", data=key, raw=raw_key)
         return self.event_queue.get()
-
-    def push_char(self, char: int | bytes) -> None:
-        """
-        Push a character to the console event queue.
-        """
-        raise NotImplementedError("push_char not supported on Windows")
 
     def beep(self) -> None:
         self.__write("\x07")
