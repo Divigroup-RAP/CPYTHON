@@ -886,6 +886,44 @@ dummy_func(void) {
         }
     }
 
+    op(_CALL_ISINSTANCE, (callable, self_or_null, args[oparg] -- res)) {
+        if (sym_is_null(self_or_null) || sym_is_not_null(self_or_null)) {
+            if (sym_is_not_null(self_or_null)) {
+                args--;
+            }
+            JitOptSymbol *cls_sym = args[1];
+            JitOptSymbol *inst_sym = args[0];
+
+            if(sym_is_const(ctx, cls_sym) && sym_matches_type(cls_sym, &PyType_Type)) {
+                // isinstance(obj, cls) where cls is a known class
+                PyTypeObject *cls = (PyTypeObject *)sym_get_const(ctx, cls_sym);
+
+                if (sym_has_type(inst_sym)) {
+                    // isinstance(obj, cls) where both obj and cls have known types
+                    // We can deduce either True or False
+                    PyTypeObject *inst_type = sym_get_type(inst_sym);
+                    if (sym_matches_type(inst_sym, cls) || PyType_IsSubtype(inst_type, cls)) {
+                        res = sym_new_const(ctx, Py_True);
+                    }
+                    else {
+                        res = sym_new_const(ctx, Py_False);
+                    }
+                }
+                else {
+                    // isinstance(obj, cls) where obj has unknown type
+                    res = sym_new_type(ctx, &PyBool_Type);
+                }
+            }
+            else {
+                // isinstance(obj, cls) where cls has unknown type
+                res = sym_new_type(ctx, &PyBool_Type);
+            }
+        }
+        else {
+            res = sym_new_type(ctx, &PyBool_Type);
+        }
+    }
+
     op(_GUARD_IS_TRUE_POP, (flag -- )) {
         if (sym_is_const(ctx, flag)) {
             PyObject *value = sym_get_const(ctx, flag);
