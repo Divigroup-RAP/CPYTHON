@@ -871,6 +871,14 @@ invalid non-\ ``NULL`` pointers would crash Python)::
    ValueError: NULL pointer access
    >>>
 
+.. _ctypes-pointers-ctypes-like-types:
+
+Pointers for ctypes-like types
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+In some cases you want that :func:`POINTER` can accept non-ctypes types. To do so
+just add to your types a class level attribute with the name ``__pointer_type__``.
+
 .. _ctypes-thread-safety:
 
 Thread safety without the GIL
@@ -2172,9 +2180,10 @@ Utility functions
 
 .. function:: POINTER(type, /)
 
-   Create and return a new ctypes pointer type. Pointer types are cached and
+   Create or return a ctypes pointer type. Pointer types are cached and
    reused internally, so calling this function repeatedly is cheap.
-   *type* must be a ctypes type.
+   *type* must be a ctypes-like type. The ctypes-like type is a type that
+   has class level attribute with the name ``__pointer_type__``.
 
 
 .. function:: pointer(obj, /)
@@ -2339,6 +2348,16 @@ Data types
       This method returns a ctypes type instance exported by a shared
       library. *name* is the name of the symbol that exports the data, *library*
       is the loaded shared library.
+
+   Common class variables of ctypes data types:
+
+   .. attribute:: __pointer_type__
+
+      This attributes is a pointer type that was created by calling
+      :func:`POINTER` for corresponding ctypes data type. If ``POINTER`` was
+      not called for this type then attribute contains ``None``.
+
+      .. versionadded:: next
 
    Common instance variables of ctypes data types:
 
