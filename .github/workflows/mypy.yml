@@ -17,6 +17,7 @@ on:
       - "Tools/clinic/**"
       - "Tools/jit/**"
       - "Tools/peg_generator/**"
+      - "Tools/refcounts/lint.py"
       - "Tools/requirements-dev.txt"
       - "Tools/wasm/**"
   workflow_dispatch:
@@ -48,6 +49,7 @@ jobs:
           "Tools/cases_generator",
           "Tools/clinic",
           "Tools/jit",
+          "Tools/refcounts",
           "Tools/peg_generator",
           "Tools/wasm",
         ]
