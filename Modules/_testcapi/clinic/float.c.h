@@ -5,7 +5,7 @@ preserve
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 
 PyDoc_STRVAR(_testcapi_float_pack__doc__,
-"float_pack($module, size, d, le, /)\n"
+"float_pack($module, size, obj, le, /)\n"
 "--\n"
 "\n"
 "Test PyFloat_Pack2(), PyFloat_Pack4() and PyFloat_Pack8()");
@@ -14,14 +14,14 @@ PyDoc_STRVAR(_testcapi_float_pack__doc__,
     {"float_pack", _PyCFunction_CAST(_testcapi_float_pack), METH_FASTCALL, _testcapi_float_pack__doc__},
 
 static PyObject *
-_testcapi_float_pack_impl(PyObject *module, int size, double d, int le);
+_testcapi_float_pack_impl(PyObject *module, int size, PyObject *obj, int le);
 
 static PyObject *
 _testcapi_float_pack(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *return_value = NULL;
     int size;
-    double d;
+    PyObject *obj;
     int le;
 
     if (!_PyArg_CheckPositional("float_pack", nargs, 3, 3)) {
@@ -31,21 +31,12 @@ _testcapi_float_pack(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (size == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    if (PyFloat_CheckExact(args[1])) {
-        d = PyFloat_AS_DOUBLE(args[1]);
-    }
-    else
-    {
-        d = PyFloat_AsDouble(args[1]);
-        if (d == -1.0 && PyErr_Occurred()) {
-            goto exit;
-        }
-    }
+    obj = args[1];
     le = PyLong_AsInt(args[2]);
     if (le == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    return_value = _testcapi_float_pack_impl(module, size, d, le);
+    return_value = _testcapi_float_pack_impl(module, size, obj, le);
 
 exit:
     return return_value;
@@ -90,4 +81,4 @@ PyDoc_STRVAR(_testcapi_float_set_snan__doc__,
 
 #define _TESTCAPI_FLOAT_SET_SNAN_METHODDEF    \
     {"float_set_snan", (PyCFunction)_testcapi_float_set_snan, METH_O, _testcapi_float_set_snan__doc__},
-/*[clinic end generated code: output=1b0e9b05e1f50712 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=13c49f7df831c2e4 input=a9049054013a1b77]*/

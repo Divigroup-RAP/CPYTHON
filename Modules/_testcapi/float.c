@@ -15,7 +15,7 @@ module _testcapi
 _testcapi.float_pack
 
     size: int
-    d: double
+    obj: object
     le: int
     /
 
@@ -23,9 +23,17 @@ Test PyFloat_Pack2(), PyFloat_Pack4() and PyFloat_Pack8()
 [clinic start generated code]*/
 
 static PyObject *
-_testcapi_float_pack_impl(PyObject *module, int size, double d, int le)
-/*[clinic end generated code: output=7899bd98f8b6cb04 input=52c9115121999c98]*/
+_testcapi_float_pack_impl(PyObject *module, int size, PyObject *obj, int le)
+/*[clinic end generated code: output=7eb936d25b14e105 input=78f017f3ca316740]*/
 {
+    if (!PyFloat_Check(obj)) {
+        PyErr_SetString(PyExc_ValueError, "float-point number expected");
+        return NULL;
+    }
+    double d;
+    // gh-130317: memcpy() is needed to preserve the sNaN flag on x86 (32-bit).
+    memcpy(&d, &((PyFloatObject *)obj)->ob_fval, 8);
+
     switch (size)
     {
     case 2:
