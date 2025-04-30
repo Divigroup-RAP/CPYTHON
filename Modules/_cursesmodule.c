@@ -211,6 +211,71 @@ static int curses_start_color_called = FALSE;
 
 static const char *curses_screen_encoding = NULL;
 
+/* Error type */
+
+#define CURSES_ERROR_FORMAT                 "%s() returned ERR"
+#define CURSES_ERROR_VERBOSE_FORMAT         "%s() (called by %s()) returned ERR"
+#define CURSES_ERROR_NULL_FORMAT            "%s() returned NULL"
+#define CURSES_ERROR_NULL_VERBOSE_FORMAT    "%s() (called by %s()) returned NULL"
+#define CURSES_ERROR_MUST_CALL_FORMAT       "must call %s() first"
+
+/* Utility Error Procedures */
+
+/*
+ * Format a curses error.
+ *
+ * A NULL 'python_funcname' falls back to 'curses_funcname' and vice-versa.
+ * If both names are NULL, the error message is 'catchall_ERR'.
+ */
+static void
+_PyCursesSetError(cursesmodule_state *state,
+                  const char *python_funcname,
+                  const char *curses_funcname)
+{
+    assert(!PyErr_Occurred());
+    if (python_funcname == NULL && curses_funcname == NULL) {
+        PyErr_SetString(state->error, catchall_ERR);
+    }
+    else if (python_funcname == NULL) {
+        PyErr_Format(state->error, CURSES_ERROR_FORMAT, curses_funcname);
+    }
+    else if (curses_funcname == NULL) {
+        PyErr_Format(state->error, CURSES_ERROR_FORMAT, python_funcname);
+    }
+    else {
+        PyErr_Format(state->error, CURSES_ERROR_VERBOSE_FORMAT,
+                     curses_funcname, python_funcname);
+    }
+}
+
+static void
+PyCursesSetError_ForWin_From(PyCursesWindowObject *win,
+                             const char *python_funcname,
+                             const char *curses_funcname)
+{
+    cursesmodule_state *state = get_cursesmodule_state_by_win(win);
+    _PyCursesSetError(state, python_funcname, curses_funcname);
+}
+
+static void
+PyCursesSetError_From(PyObject *module,
+                      const char *python_funcname,
+                      const char *curses_funcname)
+{
+    cursesmodule_state *state = get_cursesmodule_state(module);
+    _PyCursesSetError(state, python_funcname, curses_funcname);
+}
+
+/*
+ * Format a curses error using 'funcname' as the displayed
+ * function name and underlying curses function name.
+ */
+static inline void
+PyCursesSetError(PyObject *module, const char *funcname)
+{
+    PyCursesSetError_From(module, funcname, NULL);
+}
+
 /* Utility Checking Procedures */
 
 /*
@@ -222,7 +287,7 @@ static const char *curses_screen_encoding = NULL;
  * have a direct access to the module's state, '_curses.error'
  * is imported on demand.
  */
-static inline int
+static int
 _PyCursesCheckFunction(int called, const char *funcname)
 {
     if (called == TRUE) {
@@ -230,7 +295,7 @@ _PyCursesCheckFunction(int called, const char *funcname)
     }
     PyObject *exc = PyImport_ImportModuleAttrString("_curses", "error");
     if (exc != NULL) {
-        PyErr_Format(exc, "must call %s() first", funcname);
+        PyErr_Format(exc, CURSES_ERROR_MUST_CALL_FORMAT, funcname);
         Py_DECREF(exc);
     }
     assert(PyErr_Occurred());
@@ -244,14 +309,15 @@ _PyCursesCheckFunction(int called, const char *funcname)
  *
  * The exception type is obtained from the 'module' state.
  */
-static inline int
-_PyCursesStatefulCheckFunction(PyObject *module, int called, const char *funcname)
+static int
+_PyCursesStatefulCheckFunction(PyObject *module,
+                               int called, const char *funcname)
 {
     if (called == TRUE) {
         return 1;
     }
     cursesmodule_state *state = get_cursesmodule_state(module);
-    PyErr_Format(state->error, "must call %s() first", funcname);
+    PyErr_Format(state->error, CURSES_ERROR_MUST_CALL_FORMAT, funcname);
     return 0;
 }
 
@@ -287,44 +353,46 @@ _PyCursesStatefulCheckFunction(PyObject *module, int called, const char *funcnam
 
 /* Utility Functions */
 
-static inline void
-_PyCursesSetError(cursesmodule_state *state, const char *funcname)
-{
-    if (funcname == NULL) {
-        PyErr_SetString(state->error, catchall_ERR);
-    }
-    else {
-        PyErr_Format(state->error, "%s() returned ERR", funcname);
-    }
-}
-
 /*
- * Check the return code from a curses function and return None
- * or raise an exception as appropriate.
+ * Check the return code from a curses function, returning None
+ * on success and setting an exception on error.
  */
 
 static PyObject *
-PyCursesCheckERR(PyObject *module, int code, const char *fname)
+PyCursesCheckERR_From(PyObject *module, int code,
+                      const char *python_funcname,
+                      const char *curses_funcname)
 {
     if (code != ERR) {
         Py_RETURN_NONE;
-    } else {
-        cursesmodule_state *state = get_cursesmodule_state(module);
-        _PyCursesSetError(state, fname);
-        return NULL;
     }
+    PyCursesSetError_From(module, python_funcname, curses_funcname);
+    return NULL;
+}
+
+static inline PyObject *
+PyCursesCheckERR(PyObject *module, int code, const char *funcname)
+{
+    return PyCursesCheckERR_From(module, code, funcname, NULL);
 }
 
 static PyObject *
-PyCursesCheckERR_ForWin(PyCursesWindowObject *win, int code, const char *fname)
+PyCursesCheckERR_ForWin_From(PyCursesWindowObject *win, int code,
+                             const char *python_funcname,
+                             const char *curses_funcname)
 {
     if (code != ERR) {
         Py_RETURN_NONE;
-    } else {
-        cursesmodule_state *state = get_cursesmodule_state_by_win(win);
-        _PyCursesSetError(state, fname);
-        return NULL;
     }
+    PyCursesSetError_ForWin_From(win, python_funcname, curses_funcname);
+    return NULL;
+}
+
+static inline PyObject *
+PyCursesCheckERR_ForWin(PyCursesWindowObject *win, int code,
+                        const char *funcname)
+{
+    return PyCursesCheckERR_ForWin_From(win, code, funcname, NULL);
 }
 
 /* Convert an object to a byte (an integer of type chtype):
@@ -650,13 +718,16 @@ class component_converter(CConverter):
  The Window Object
 ******************************************************************************/
 
-/* Function prototype macros for Window object
-
-   X - function name
-   TYPE - parameter Type
-   ERGSTR - format string for construction of the return value
-   PARSESTR - format string for argument parsing
-*/
+/*
+ * Macros for creating a PyCursesWindowObject object's method.
+ *
+ * Parameters
+ *
+ *  X           The name of the curses C function or macro to invoke.
+ *  TYPE        The function parameter(s) type.
+ *  ERGSTR      The format string for construction of the return value.
+ *  PARSESTR    The format string for argument parsing.
+ */
 
 #define Window_NoArgNoReturnFunction(X)                                 \
     static PyObject *PyCursesWindow_ ## X                               \
@@ -897,13 +968,15 @@ _curses_window_addch_impl(PyCursesWindowObject *self, int group_left_1,
 #ifdef HAVE_NCURSESW
     type = PyCurses_ConvertToCchar_t(self, ch, &cch, wstr);
     if (type == 2) {
-        funcname = "add_wch";
         wstr[1] = L'\0';
         setcchar(&wcval, wstr, attr, PAIR_NUMBER(attr), NULL);
-        if (coordinates_group)
+        if (coordinates_group) {
             rtn = mvwadd_wch(self->win,y,x, &wcval);
+            funcname = "mvwadd_wch";
+        }
         else {
             rtn = wadd_wch(self->win, &wcval);
+            funcname = "wadd_wch";
         }
     }
     else
@@ -911,17 +984,19 @@ _curses_window_addch_impl(PyCursesWindowObject *self, int group_left_1,
     type = PyCurses_ConvertToCchar_t(self, ch, &cch);
 #endif
     if (type == 1) {
-        funcname = "addch";
-        if (coordinates_group)
+        if (coordinates_group) {
             rtn = mvwaddch(self->win,y,x, cch | (attr_t) attr);
+            funcname = "mvwaddch";
+        }
         else {
             rtn = waddch(self->win, cch | (attr_t) attr);
+            funcname = "waddch";
         }
     }
     else {
         return NULL;
     }
-    return PyCursesCheckERR_ForWin(self, rtn, funcname);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "addch", funcname);
 }
 
 /*[clinic input]
@@ -981,27 +1056,33 @@ _curses_window_addstr_impl(PyCursesWindowObject *self, int group_left_1,
     }
 #ifdef HAVE_NCURSESW
     if (strtype == 2) {
-        funcname = "addwstr";
-        if (use_xy)
+        if (use_xy) {
             rtn = mvwaddwstr(self->win,y,x,wstr);
-        else
+            funcname = "mvwaddwstr";
+        }
+        else {
             rtn = waddwstr(self->win,wstr);
+            funcname = "waddwstr";
+        }
         PyMem_Free(wstr);
     }
     else
 #endif
     {
         const char *str = PyBytes_AS_STRING(bytesobj);
-        funcname = "addstr";
-        if (use_xy)
+        if (use_xy) {
             rtn = mvwaddstr(self->win,y,x,str);
-        else
+            funcname = "mvwaddstr";
+        }
+        else {
             rtn = waddstr(self->win,str);
+            funcname = "waddstr";
+        }
         Py_DECREF(bytesobj);
     }
     if (use_attr)
         (void)wattrset(self->win,attr_old);
-    return PyCursesCheckERR_ForWin(self, rtn, funcname);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "addstr", funcname);
 }
 
 /*[clinic input]
@@ -1064,27 +1145,33 @@ _curses_window_addnstr_impl(PyCursesWindowObject *self, int group_left_1,
     }
 #ifdef HAVE_NCURSESW
     if (strtype == 2) {
-        funcname = "addnwstr";
-        if (use_xy)
+        if (use_xy) {
             rtn = mvwaddnwstr(self->win,y,x,wstr,n);
-        else
+            funcname = "mvwaddnwstr";
+        }
+        else {
             rtn = waddnwstr(self->win,wstr,n);
+            funcname = "waddnwstr";
+        }
         PyMem_Free(wstr);
     }
     else
 #endif
     {
         const char *str = PyBytes_AS_STRING(bytesobj);
-        funcname = "addnstr";
-        if (use_xy)
+        if (use_xy) {
             rtn = mvwaddnstr(self->win,y,x,str,n);
-        else
+            funcname = "mvwaddnstr";
+        }
+        else {
             rtn = waddnstr(self->win,str,n);
+            funcname = "waddnstr";
+        }
         Py_DECREF(bytesobj);
     }
     if (use_attr)
         (void)wattrset(self->win,attr_old);
-    return PyCursesCheckERR_ForWin(self, rtn, funcname);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "addnstr", funcname);
 }
 
 /*[clinic input]
@@ -1108,7 +1195,8 @@ _curses_window_bkgd_impl(PyCursesWindowObject *self, PyObject *ch, long attr)
     if (!PyCurses_ConvertToChtype(self, ch, &bkgd))
         return NULL;
 
-    return PyCursesCheckERR_ForWin(self, wbkgd(self->win, bkgd | attr), "bkgd");
+    int rtn = wbkgd(self->win, bkgd | attr);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "bkgd", "wbkgd");
 }
 
 /*[clinic input]
@@ -1124,7 +1212,8 @@ static PyObject *
 _curses_window_attroff_impl(PyCursesWindowObject *self, long attr)
 /*[clinic end generated code: output=8a2fcd4df682fc64 input=786beedf06a7befe]*/
 {
-    return PyCursesCheckERR_ForWin(self, wattroff(self->win, (attr_t)attr), "attroff");
+    int rtn = wattroff(self->win, (attr_t)attr);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "attroff", "wattroff");
 }
 
 /*[clinic input]
@@ -1140,7 +1229,8 @@ static PyObject *
 _curses_window_attron_impl(PyCursesWindowObject *self, long attr)
 /*[clinic end generated code: output=7afea43b237fa870 input=5a88fba7b1524f32]*/
 {
-    return PyCursesCheckERR_ForWin(self, wattron(self->win, (attr_t)attr), "attron");
+    int rtn = wattron(self->win, (attr_t)attr);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "attron", "wattron");
 }
 
 /*[clinic input]
@@ -1156,7 +1246,8 @@ static PyObject *
 _curses_window_attrset_impl(PyCursesWindowObject *self, long attr)
 /*[clinic end generated code: output=84e379bff20c0433 input=42e400c0d0154ab5]*/
 {
-    return PyCursesCheckERR_ForWin(self, wattrset(self->win, (attr_t)attr), "attrset");
+    int rtn = wattrset(self->win, (attr_t)attr);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "attrset", "wattrset");
 }
 
 /*[clinic input]
@@ -1181,8 +1272,8 @@ _curses_window_bkgdset_impl(PyCursesWindowObject *self, PyObject *ch,
     if (!PyCurses_ConvertToChtype(self, ch, &bkgd))
         return NULL;
 
-    wbkgdset(self->win, bkgd | attr);
-    return PyCursesCheckERR_ForWin(self, 0, "bkgdset");
+    wbkgdset(self->win, bkgd | attr);  // errors are ignored
+    Py_RETURN_NONE;
 }
 
 /*[clinic input]
@@ -1280,7 +1371,7 @@ _curses_window_box_impl(PyCursesWindowObject *self, int group_right_1,
             return NULL;
         }
     }
-    box(self->win,ch1,ch2);
+    (void)box(self->win,ch1,ch2);
     Py_RETURN_NONE;
 }
 
@@ -1338,6 +1429,7 @@ PyCursesWindow_ChgAt(PyObject *op, PyObject *args)
     PyCursesWindowObject *self = _PyCursesWindowObject_CAST(op);
 
     int rtn;
+    const char *funcname;
     int x, y;
     int num = -1;
     short color;
@@ -1378,13 +1470,15 @@ PyCursesWindow_ChgAt(PyObject *op, PyObject *args)
 
     if (use_xy) {
         rtn = mvwchgat(self->win,y,x,num,attr,color,NULL);
-        touchline(self->win,y,1);
+        (void)touchline(self->win,y,1);
+        funcname = "mvwchgat";
     } else {
         getyx(self->win,y,x);
         rtn = wchgat(self->win,num,attr,color,NULL);
-        touchline(self->win,y,1);
+        (void)touchline(self->win,y,1);
+        funcname = "wchgat";
     }
-    return PyCursesCheckERR_ForWin(self, rtn, "chgat");
+    return PyCursesCheckERR_ForWin_From(self, rtn, "chgat", funcname);
 }
 #endif
 
@@ -1407,12 +1501,17 @@ _curses_window_delch_impl(PyCursesWindowObject *self, int group_right_1,
                           int y, int x)
 /*[clinic end generated code: output=22e77bb9fa11b461 input=d2f79e630a4fc6d0]*/
 {
+    int rtn;
+    const char *funcname;
     if (!group_right_1) {
-        return PyCursesCheckERR_ForWin(self, wdelch(self->win), "wdelch");
+        rtn = wdelch(self->win);
+        funcname = "wdelch";
     }
     else {
-        return PyCursesCheckERR_ForWin(self, py_mvwdelch(self->win, y, x), "mvwdelch");
+        rtn = py_mvwdelch(self->win, y, x);
+        funcname = "mvwdelch";
     }
+    return PyCursesCheckERR_ForWin_From(self, rtn, "delch", funcname);
 }
 
 /*[clinic input]
@@ -1448,7 +1547,7 @@ _curses_window_derwin_impl(PyCursesWindowObject *self, int group_left_1,
 
     if (win == NULL) {
         cursesmodule_state *state = get_cursesmodule_state_by_win(self);
-        PyErr_SetString(state->error, catchall_NULL);
+        PyErr_Format(state->error, CURSES_ERROR_NULL_FORMAT, "derwin");
         return NULL;
     }
 
@@ -1479,17 +1578,20 @@ _curses_window_echochar_impl(PyCursesWindowObject *self, PyObject *ch,
     if (!PyCurses_ConvertToChtype(self, ch, &ch_))
         return NULL;
 
+    int rtn;
+    const char *funcname;
 #ifdef py_is_pad
     if (py_is_pad(self->win)) {
-        return PyCursesCheckERR_ForWin(self,
-                                       pechochar(self->win, ch_ | (attr_t)attr),
-                                       "echochar");
+        rtn = pechochar(self->win, ch_ | (attr_t)attr);
+        funcname = "pechochar";
     }
     else
 #endif
-        return PyCursesCheckERR_ForWin(self,
-                                       wechochar(self->win, ch_ | (attr_t)attr),
-                                       "echochar");
+    {
+        rtn = wechochar(self->win, ch_ | (attr_t)attr);
+        funcname = "wechochar";
+    }
+    return PyCursesCheckERR_ForWin_From(self, rtn, "echochar", funcname);
 }
 
 #ifdef NCURSES_MOUSE_VERSION
@@ -1602,7 +1704,8 @@ _curses_window_getkey_impl(PyCursesWindowObject *self, int group_right_1,
         PyErr_CheckSignals();
         if (!PyErr_Occurred()) {
             cursesmodule_state *state = get_cursesmodule_state_by_win(self);
-            PyErr_SetString(state->error, "no input");
+            const char *funcname = group_right_1 ? "mvwgetch" : "wgetch";
+            PyErr_Format(state->error, "getkey(): %s(): no input", funcname);
         }
         return NULL;
     } else if (rtn <= 255) {
@@ -1663,6 +1766,8 @@ _curses_window_get_wch_impl(PyCursesWindowObject *self, int group_right_1,
         /* get_wch() returns ERR in nodelay mode */
         cursesmodule_state *state = get_cursesmodule_state_by_win(self);
         PyErr_SetString(state->error, "no input");
+        const char *funcname = group_right_1 ? "mvwget_wch" : "wget_wch";
+        PyErr_Format(state->error, "get_wch(): %s(): no input", funcname);
         return NULL;
     }
     if (ct == KEY_CODE_YES)
@@ -1788,10 +1893,12 @@ _curses_window_hline_impl(PyCursesWindowObject *self, int group_left_1,
         return NULL;
     if (group_left_1) {
         if (wmove(self->win, y, x) == ERR) {
-            return PyCursesCheckERR_ForWin(self, ERR, "wmove");
+            PyCursesSetError_ForWin_From(self, "hline", "wmove");
+            return NULL;
         }
     }
-    return PyCursesCheckERR_ForWin(self, whline(self->win, ch_ | (attr_t)attr, n), "hline");
+    int rtn = whline(self->win, ch_ | (attr_t)attr, n);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "hline", "whline");
 }
 
 /*[clinic input]
@@ -1831,14 +1938,17 @@ _curses_window_insch_impl(PyCursesWindowObject *self, int group_left_1,
     if (!PyCurses_ConvertToChtype(self, ch, &ch_))
         return NULL;
 
+    const char *funcname;
     if (!group_left_1) {
         rtn = winsch(self->win, ch_ | (attr_t)attr);
+        funcname = "winsch";
     }
     else {
         rtn = mvwinsch(self->win, y, x, ch_ | (attr_t)attr);
+        funcname = "mvwwinsch";
     }
 
-    return PyCursesCheckERR_ForWin(self, rtn, "insch");
+    return PyCursesCheckERR_ForWin_From(self, rtn, "insch", funcname);
 }
 
 /*[clinic input]
@@ -1997,27 +2107,33 @@ _curses_window_insstr_impl(PyCursesWindowObject *self, int group_left_1,
     }
 #ifdef HAVE_NCURSESW
     if (strtype == 2) {
-        funcname = "inswstr";
-        if (use_xy)
+        if (use_xy) {
             rtn = mvwins_wstr(self->win,y,x,wstr);
-        else
+            funcname = "mvwins_wstr";
+        }
+        else {
             rtn = wins_wstr(self->win,wstr);
+            funcname = "wins_wstr";
+        }
         PyMem_Free(wstr);
     }
     else
 #endif
     {
         const char *str = PyBytes_AS_STRING(bytesobj);
-        funcname = "insstr";
-        if (use_xy)
+        if (use_xy) {
             rtn = mvwinsstr(self->win,y,x,str);
-        else
+            funcname = "mvwinsstr";
+        }
+        else {
             rtn = winsstr(self->win,str);
+            funcname = "winsstr";
+        }
         Py_DECREF(bytesobj);
     }
     if (use_attr)
         (void)wattrset(self->win,attr_old);
-    return PyCursesCheckERR_ForWin(self, rtn, funcname);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "insstr", funcname);
 }
 
 /*[clinic input]
@@ -2082,27 +2198,33 @@ _curses_window_insnstr_impl(PyCursesWindowObject *self, int group_left_1,
     }
 #ifdef HAVE_NCURSESW
     if (strtype == 2) {
-        funcname = "insn_wstr";
-        if (use_xy)
+        if (use_xy) {
             rtn = mvwins_nwstr(self->win,y,x,wstr,n);
-        else
+            funcname = "mvwins_nwstr";
+        }
+        else {
             rtn = wins_nwstr(self->win,wstr,n);
+            funcname = "wins_nwstr";
+        }
         PyMem_Free(wstr);
     }
     else
 #endif
     {
         const char *str = PyBytes_AS_STRING(bytesobj);
-        funcname = "insnstr";
-        if (use_xy)
+        if (use_xy) {
             rtn = mvwinsnstr(self->win,y,x,str,n);
-        else
+            funcname = "mvwinsnstr";
+        }
+        else {
             rtn = winsnstr(self->win,str,n);
+            funcname = "winsnstr";
+        }
         Py_DECREF(bytesobj);
     }
     if (use_attr)
         (void)wattrset(self->win,attr_old);
-    return PyCursesCheckERR_ForWin(self, rtn, funcname);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "insnstr", funcname);
 }
 
 /*[clinic input]
@@ -2189,7 +2311,8 @@ _curses_window_noutrefresh_impl(PyCursesWindowObject *self)
         rtn = pnoutrefresh(self->win, pminrow, pmincol,
                            sminrow, smincol, smaxrow, smaxcol);
         Py_END_ALLOW_THREADS
-        return PyCursesCheckERR_ForWin(self, rtn, "pnoutrefresh");
+        return PyCursesCheckERR_ForWin_From(self, rtn,
+                                            "noutrefresh", "pnoutrefresh");
     }
     if (group_right_1) {
         PyErr_SetString(PyExc_TypeError,
@@ -2200,7 +2323,8 @@ _curses_window_noutrefresh_impl(PyCursesWindowObject *self)
     Py_BEGIN_ALLOW_THREADS
     rtn = wnoutrefresh(self->win);
     Py_END_ALLOW_THREADS
-    return PyCursesCheckERR_ForWin(self, rtn, "wnoutrefresh");
+    return PyCursesCheckERR_ForWin_From(self, rtn,
+                                        "noutrefresh", "wnoutrefresh");
 }
 
 /*[clinic input]
@@ -2242,7 +2366,7 @@ _curses_window_overlay_impl(PyCursesWindowObject *self,
     if (group_right_1) {
         rtn = copywin(self->win, destwin->win, sminrow, smincol,
                       dminrow, dmincol, dmaxrow, dmaxcol, TRUE);
-        return PyCursesCheckERR_ForWin(self, rtn, "copywin");
+        return PyCursesCheckERR_ForWin_From(self, rtn, "overlay", "copywin");
     }
     else {
         rtn = overlay(self->win, destwin->win);
@@ -2290,7 +2414,7 @@ _curses_window_overwrite_impl(PyCursesWindowObject *self,
     if (group_right_1) {
         rtn = copywin(self->win, destwin->win, sminrow, smincol,
                       dminrow, dmincol, dmaxrow, dmaxcol, FALSE);
-        return PyCursesCheckERR_ForWin(self, rtn, "copywin");
+        return PyCursesCheckERR_ForWin_From(self, rtn, "overwrite", "copywin");
     }
     else {
         rtn = overwrite(self->win, destwin->win);
@@ -2362,7 +2486,8 @@ static PyObject *
 _curses_window_redrawln_impl(PyCursesWindowObject *self, int beg, int num)
 /*[clinic end generated code: output=ea216e334f9ce1b4 input=152155e258a77a7a]*/
 {
-    return PyCursesCheckERR_ForWin(self, wredrawln(self->win,beg,num), "redrawln");
+    int rtn = wredrawln(self->win,beg, num);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "redrawln", "wredrawln");
 }
 
 /*[clinic input]
@@ -2413,7 +2538,7 @@ _curses_window_refresh_impl(PyCursesWindowObject *self, int group_right_1,
         rtn = prefresh(self->win, pminrow, pmincol,
                        sminrow, smincol, smaxrow, smaxcol);
         Py_END_ALLOW_THREADS
-        return PyCursesCheckERR_ForWin(self, rtn, "prefresh");
+        return PyCursesCheckERR_ForWin_From(self, rtn, "refresh", "prefresh");
     }
 #endif
     if (group_right_1) {
@@ -2424,7 +2549,7 @@ _curses_window_refresh_impl(PyCursesWindowObject *self, int group_right_1,
     Py_BEGIN_ALLOW_THREADS
     rtn = wrefresh(self->win);
     Py_END_ALLOW_THREADS
-    return PyCursesCheckERR_ForWin(self, rtn, "prefresh");
+    return PyCursesCheckERR_ForWin_From(self, rtn, "refresh", "wrefresh");
 }
 
 /*[clinic input]
@@ -2446,7 +2571,8 @@ _curses_window_setscrreg_impl(PyCursesWindowObject *self, int top,
                               int bottom)
 /*[clinic end generated code: output=486ab5db218d2b1a input=1b517b986838bf0e]*/
 {
-    return PyCursesCheckERR_ForWin(self, wsetscrreg(self->win, top, bottom), "wsetscrreg");
+    int rtn = wsetscrreg(self->win, top, bottom);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "setscrreg", "wsetscrreg");
 }
 
 /*[clinic input]
@@ -2476,19 +2602,25 @@ _curses_window_subwin_impl(PyCursesWindowObject *self, int group_left_1,
 /*[clinic end generated code: output=93e898afc348f59a input=2129fa47fd57721c]*/
 {
     WINDOW *win;
+    const char *funcname;
 
     /* printf("Subwin: %i %i %i %i   \n", nlines, ncols, begin_y, begin_x); */
 #ifdef py_is_pad
     if (py_is_pad(self->win)) {
         win = subpad(self->win, nlines, ncols, begin_y, begin_x);
+        funcname = "subpad";
     }
     else
 #endif
+    {
         win = subwin(self->win, nlines, ncols, begin_y, begin_x);
+        funcname = "subwin";
+    }
 
     if (win == NULL) {
         cursesmodule_state *state = get_cursesmodule_state_by_win(self);
-        PyErr_SetString(state->error, catchall_NULL);
+        PyErr_Format(state->error, CURSES_ERROR_NULL_VERBOSE_FORMAT,
+                     funcname, "subwin");
         return NULL;
     }
 
@@ -2515,12 +2647,17 @@ _curses_window_scroll_impl(PyCursesWindowObject *self, int group_right_1,
                            int lines)
 /*[clinic end generated code: output=4541a8a11852d360 input=c969ca0cfabbdbec]*/
 {
+    int rtn;
+    const char *funcname;
     if (!group_right_1) {
-        return PyCursesCheckERR_ForWin(self, scroll(self->win), "scroll");
+        rtn = scroll(self->win);
+        funcname = "scroll";
     }
     else {
-        return PyCursesCheckERR_ForWin(self, wscrl(self->win, lines), "scroll");
+        rtn = wscrl(self->win, lines);
+        funcname = "wscrl";
     }
+    return PyCursesCheckERR_ForWin_From(self, rtn, "scroll", funcname);
 }
 
 /*[clinic input]
@@ -2544,12 +2681,17 @@ _curses_window_touchline_impl(PyCursesWindowObject *self, int start,
                               int count, int group_right_1, int changed)
 /*[clinic end generated code: output=65d05b3f7438c61d input=a98aa4f79b6be845]*/
 {
+    int rtn;
+    const char *funcname;
     if (!group_right_1) {
-        return PyCursesCheckERR_ForWin(self, touchline(self->win, start, count), "touchline");
+        rtn = touchline(self->win, start, count);
+        funcname = "touchline";
     }
     else {
-        return PyCursesCheckERR_ForWin(self, wtouchln(self->win, start, count, changed), "touchline");
+        rtn = wtouchln(self->win, start, count, changed);
+        funcname = "wtouchln";
     }
+    return PyCursesCheckERR_ForWin_From(self, rtn, "touchline", funcname);
 }
 
 /*[clinic input]
@@ -2587,10 +2729,13 @@ _curses_window_vline_impl(PyCursesWindowObject *self, int group_left_1,
     if (!PyCurses_ConvertToChtype(self, ch, &ch_))
         return NULL;
     if (group_left_1) {
-        if (wmove(self->win, y, x) == ERR)
-            return PyCursesCheckERR_ForWin(self, ERR, "wmove");
+        if (wmove(self->win, y, x) == ERR) {
+            PyCursesSetError_ForWin_From(self, "vline", "wmove");
+            return NULL;
+        }
     }
-    return PyCursesCheckERR_ForWin(self, wvline(self->win, ch_ | (attr_t)attr, n), "vline");
+    int rtn = wvline(self->win, ch_ | (attr_t)attr, n);
+    return PyCursesCheckERR_ForWin_From(self, rtn, "vline", "wvline");
 }
 
 static PyObject *
@@ -2755,33 +2900,46 @@ static PyType_Spec PyCursesWindow_Type_spec = {
 
 /* -------------------------------------------------------*/
 
-/* Function Body Macros - They are ugly but very, very useful. ;-)
-
-   X - function name
-   TYPE - parameter Type
-   ERGSTR - format string for construction of the return value
-   PARSESTR - format string for argument parsing
-   */
+/*
+ * Macros for implementing simple module's methods.
+ *
+ * Parameters
+ *
+ *  X       The name of the curses C function or macro to invoke.
+ *  FLAG    When false, prefixes the function name with 'no' at runtime,
+ *          This parameter is present in the signature and auto-generated
+ *          by Argument Clinic.
+ *
+ * These macros should only be used for generating the body of
+ * the module's methods since they need a module reference.
+ */
 
 #define NoArgNoReturnFunctionBody(X) \
 { \
   PyCursesStatefulInitialised(module); \
   return PyCursesCheckERR(module, X(), # X); }
 
-#define NoArgOrFlagNoReturnFunctionBody(X, flag) \
-{ \
-    PyCursesStatefulInitialised(module); \
-    if (flag) \
-        return PyCursesCheckERR(module, X(), # X); \
-    else \
-        return PyCursesCheckERR(module, no ## X(), # X); \
+#define NoArgOrFlagNoReturnFunctionBody(X, FLAG)    \
+{                                                   \
+    PyCursesStatefulInitialised(module);            \
+    int rtn;                                        \
+    const char *funcname;                           \
+    if (FLAG) {                                     \
+        rtn = X();                                  \
+        funcname = # X;                             \
+    }                                               \
+    else {                                          \
+        rtn = no ## X();                            \
+        funcname = "no" # X;                        \
+    }                                               \
+    return PyCursesCheckERR_From(module, rtn,       \
+                                 # X, funcname);    \
 }
 
 #define NoArgReturnIntFunctionBody(X) \
 { \
  PyCursesStatefulInitialised(module); \
  return PyLong_FromLong((long) X()); }
-
 
 #define NoArgReturnStringFunctionBody(X) \
 { \
@@ -2897,9 +3055,7 @@ _curses_color_content_impl(PyObject *module, int color_number)
     PyCursesStatefulInitialisedColor(module);
 
     if (_COLOR_CONTENT_FUNC(color_number, &r, &g, &b) == ERR) {
-        cursesmodule_state *state = get_cursesmodule_state(module);
-        PyErr_Format(state->error, "%s() returned ERR",
-                     Py_STRINGIFY(_COLOR_CONTENT_FUNC));
+        PyCursesSetError(module, Py_STRINGIFY(_COLOR_CONTENT_FUNC));
         return NULL;
     }
 
@@ -2953,7 +3109,10 @@ _curses_curs_set_impl(PyObject *module, int visibility)
     PyCursesStatefulInitialised(module);
 
     erg = curs_set(visibility);
-    if (erg == ERR) return PyCursesCheckERR(module, erg, "curs_set");
+    if (erg == ERR) {
+        PyCursesSetError(module, "curs_set");
+        return NULL;
+    }
 
     return PyLong_FromLong((long) erg);
 }
@@ -3137,8 +3296,7 @@ _curses_getmouse_impl(PyObject *module)
 
     rtn = getmouse( &event );
     if (rtn == ERR) {
-        cursesmodule_state *state = get_cursesmodule_state(module);
-        PyErr_SetString(state->error, "getmouse() returned ERR");
+        PyCursesSetError(module, "getmouse");
         return NULL;
     }
     return Py_BuildValue("(hiiik)",
@@ -3233,7 +3391,7 @@ _curses_getwin(PyObject *module, PyObject *file)
     win = getwin(fp);
     if (win == NULL) {
         cursesmodule_state *state = get_cursesmodule_state(module);
-        PyErr_SetString(state->error, catchall_NULL);
+        PyErr_Format(state->error, CURSES_ERROR_NULL_FORMAT, "getwin");
         goto error;
     }
     cursesmodule_state *state = get_cursesmodule_state(module);
@@ -3383,9 +3541,7 @@ _curses_init_pair_impl(PyObject *module, int pair_number, int fg, int bg)
                          COLOR_PAIRS - 1);
         }
         else {
-            cursesmodule_state *state = get_cursesmodule_state(module);
-            PyErr_Format(state->error, "%s() returned ERR",
-                         Py_STRINGIFY(_CURSES_INIT_PAIR_FUNC));
+            PyCursesSetError(module, Py_STRINGIFY(_CURSES_INIT_PAIR_FUNC));
         }
         return NULL;
     }
@@ -3408,7 +3564,7 @@ _curses_initscr_impl(PyObject *module)
     WINDOW *win;
 
     if (curses_initscr_called) {
-        wrefresh(stdscr);
+        (void)wrefresh(stdscr); // TODO(picnixz): should we report an error?
         cursesmodule_state *state = get_cursesmodule_state(module);
         return PyCursesWindow_New(state, stdscr, NULL);
     }
@@ -3417,7 +3573,7 @@ _curses_initscr_impl(PyObject *module)
 
     if (win == NULL) {
         cursesmodule_state *state = get_cursesmodule_state(module);
-        PyErr_SetString(state->error, catchall_NULL);
+        PyErr_Format(state->error, CURSES_ERROR_NULL_FORMAT, "initscr");
         return NULL;
     }
 
@@ -3893,7 +4049,7 @@ _curses_newpad_impl(PyObject *module, int nlines, int ncols)
 
     if (win == NULL) {
         cursesmodule_state *state = get_cursesmodule_state(module);
-        PyErr_SetString(state->error, catchall_NULL);
+        PyErr_Format(state->error, CURSES_ERROR_NULL_FORMAT, "newpad");
         return NULL;
     }
 
@@ -3934,7 +4090,7 @@ _curses_newwin_impl(PyObject *module, int nlines, int ncols,
     win = newwin(nlines,ncols,begin_y,begin_x);
     if (win == NULL) {
         cursesmodule_state *state = get_cursesmodule_state(module);
-        PyErr_SetString(state->error, catchall_NULL);
+        PyErr_Format(state->error, CURSES_ERROR_NULL_FORMAT, "newwin");
         return NULL;
     }
 
@@ -4053,9 +4209,7 @@ _curses_pair_content_impl(PyObject *module, int pair_number)
                          COLOR_PAIRS - 1);
         }
         else {
-            cursesmodule_state *state = get_cursesmodule_state(module);
-            PyErr_Format(state->error, "%s() returned ERR",
-                         Py_STRINGIFY(_CURSES_PAIR_CONTENT_FUNC));
+            PyCursesSetError(module, Py_STRINGIFY(_CURSES_PAIR_CONTENT_FUNC));
         }
         return NULL;
     }
@@ -4384,8 +4538,7 @@ _curses_start_color_impl(PyObject *module)
     PyCursesStatefulInitialised(module);
 
     if (start_color() == ERR) {
-        cursesmodule_state *state = get_cursesmodule_state(module);
-        PyErr_SetString(state->error, "start_color() returned ERR");
+        PyCursesSetError(module, "start_color");
         return NULL;
     }
 
@@ -4538,7 +4691,7 @@ _curses_tparm_impl(PyObject *module, const char *str, int i1, int i2, int i3,
     result = tparm((char *)str,i1,i2,i3,i4,i5,i6,i7,i8,i9);
     if (!result) {
         cursesmodule_state *state = get_cursesmodule_state(module);
-        PyErr_SetString(state->error, "tparm() returned NULL");
+        PyErr_Format(state->error, CURSES_ERROR_NULL_FORMAT, "tparm");
         return NULL;
     }
 
@@ -4730,19 +4883,10 @@ static PyObject *
 _curses_use_default_colors_impl(PyObject *module)
 /*[clinic end generated code: output=a3b81ff71dd901be input=656844367470e8fc]*/
 {
-    int code;
-
     PyCursesStatefulInitialised(module);
     PyCursesStatefulInitialisedColor(module);
 
-    code = use_default_colors();
-    if (code != ERR) {
-        Py_RETURN_NONE;
-    } else {
-        cursesmodule_state *state = get_cursesmodule_state(module);
-        PyErr_SetString(state->error, "use_default_colors() returned ERR");
-        return NULL;
-    }
+    return PyCursesCheckERR(module, use_default_colors(), "use_default_colors");
 }
 #endif /* STRICT_SYSV_CURSES */
 
